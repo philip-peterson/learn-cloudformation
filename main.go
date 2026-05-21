@@ -1,11 +1,44 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+
 	"github.com/aws/aws-cdk-go/awscdk/v2"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awsec2"
 	"github.com/aws/constructs-go/constructs/v10"
 	"github.com/aws/jsii-runtime-go"
 )
+
+var verbose = os.Getenv("JSII_DEBUG") != ""
+
+func logf(format string, args ...any) {
+	if verbose {
+		fmt.Printf(format+"\n", args...)
+	}
+}
+
+func checkNodeVersion() {
+	out, err := exec.Command("node", "--version").Output()
+	if err != nil {
+		panic("node not found in PATH — jsii requires Node.js 18, 20, or 22")
+	}
+	// v22.1.0 -> [22, 1, 0]
+	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(string(out)), "v"), ".")
+	major, err := strconv.Atoi(parts[0])
+	if err != nil {
+		panic(fmt.Sprintf("could not parse node version %q", string(out)))
+	}
+	if major < 18 || major == 19 || major == 21 || major >= 23 {
+		panic(fmt.Sprintf(
+			"unsupported Node.js version %s — jsii requires 18, 20, or 22 (got major %d)",
+			strings.TrimSpace(string(out)), major,
+		))
+	}
+}
 
 type MyStackProps struct {
 	awscdk.StackProps
@@ -51,9 +84,14 @@ func NewMyStack(scope constructs.Construct, id string, props *MyStackProps) awsc
 }
 
 func main() {
+	checkNodeVersion()
 	defer jsii.Close()
 
-	app := awscdk.NewApp(nil)
+	logf("creating app...")
+	app := awscdk.NewApp(&awscdk.AppProps{
+		Outdir: jsii.String("cdk.out"),
+	})
+	logf("creating stack...")
 	NewMyStack(app, "MyStack", &MyStackProps{
 		StackProps: awscdk.StackProps{
 			Env: &awscdk.Environment{
@@ -62,5 +100,7 @@ func main() {
 			},
 		},
 	})
+	logf("synthesizing...")
 	app.Synth(nil)
+	fmt.Println("synthesized → cdk.out/")
 }
